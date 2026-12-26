@@ -280,57 +280,37 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
 }
 
-/** 游客开放首页时允许的只读接口（曲库 / 详情 / 已发布媒体） */
-function isGuestHomePublicPath(method: string, url: string): boolean {
-  if (!isGuestHomePublic()) return false;
-  const m = method.toUpperCase();
-  if (m !== 'GET' && m !== 'HEAD') return false;
-  if (url === '/api/listen/library') return true;
-  if (url === '/api/listen/albums') return true;
-  // 专辑详情 / 封面：/api/listen/albums/:id[/cover]
-  if (/^\/api\/listen\/albums\/[^/]+(?:\/cover)?$/.test(url)) return true;
-
-  // 仅开放 listen 详情，排除 history 等管理向路径（防进度/历史泄露）
-  const listenMatch = url.match(/^\/api\/listen\/([^/]+)$/);
-  if (listenMatch) {
-    const id = listenMatch[1];
-    if (id === 'library' || id === 'history' || id === 'progress' || id === 'albums') return false;
-    return true;
-  }
-
-  if (/^\/api\/jobs\/[^/]+\/(audio|cover)$/.test(url)) return true;
-  return false;
-}
+/** 游客开放首页时允许的只读路由（曲库 / 详情 / 已发布媒体） */
+const guestReadRoutes = new Set([
+  '/api/listen/library',
+  '/api/listen/albums',
+  '/api/listen/albums/:id',
+  '/api/listen/albums/:id/cover',
+  '/api/listen/:id',
+  '/api/jobs/:id/audio',
+  '/api/jobs/:id/cover',
+]);
 
 /**
- * 全局鉴权钩子：未初始化仅允许 setup；已初始化默认需登录
- * 可选：开放游客首页只读接口
+ * API 作用域鉴权：未初始化仅允许 setup；已初始化默认需登录。
+ * 由 Fastify 匹配的路由模板和方法决定公开例外，其他路由默认受保护。
  */
 export function registerAuthGuard(app: FastifyInstance): void {
-  const publicExact = new Set([
-    '/api/setup/status',
-    '/api/setup',
-    '/api/auth/login',
-    // 登出必须可匿名调用，以便清理残留 HttpOnly cookie
-    '/api/auth/logout',
-    '/api/health',
-  ]);
+  const publicReads = new Set(['/api/setup/status', '/api/health']);
+  const publicPosts = new Set(['/api/setup', '/api/auth/login', '/api/auth/logout']);
 
   app.addHook('onRequest', async (req, reply) => {
-    const url = req.url.split('?')[0];
-    // 非 API 或静态资源放行
-    if (!url.startsWith('/api')) return;
+    const route = req.routeOptions.url ?? '';
+    const method = req.method;
+    const isRead = method === 'GET' || method === 'HEAD';
+    if (
+      (isRead && publicReads.has(route)) ||
+      (method === 'POST' && publicPosts.has(route))
+    ) return;
 
-    if (publicExact.has(url)) return;
-
-    // 未初始化时，除公开接口外一律拦截
     // 初始化向导需要只读拉取 ASR/TTS 插件列表以渲染音色面板
     if (!isSetupCompleted()) {
-      const method = String(req.method || 'GET').toUpperCase();
-      if (
-        method === 'GET' &&
-        (url === '/api/asr-plugins' || url === '/api/tts-plugins')
-      ) {
+      if (method === 'GET' && (route === '/api/asr-plugins' || route === '/api/tts-plugins')) {
         return;
       }
       return sendFail(
@@ -343,7 +323,10 @@ export function registerAuthGuard(app: FastifyInstance): void {
 
     const user = getRequestUser(req);
     if (!user) {
-      if (isGuestHomePublicPath(req.method, url)) return;
+      const params = req.params as { id?: string } | undefined;
+      const reservedListenId = route === '/api/listen/:id' &&
+        ['library', 'history', 'progress', 'albums'].includes(params?.id ?? '');
+      if (isRead && !reservedListenId && guestReadRoutes.has(route) && isGuestHomePublic()) return;
       return sendFail(
         reply,
         401,

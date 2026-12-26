@@ -5,21 +5,8 @@ import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import { config as loadEnv } from 'dotenv';
 import { fileURLToPath } from 'node:url';
-import { jobRoutes } from './routes/jobs.js';
-import { motionRoutes } from './routes/jobs/motionRoutes.js';
-import { listenRoutes } from './routes/listen.js';
-import { authRoutes, registerAuthGuard } from './routes/auth.js';
-import {
-  bootstrapMcpToken,
-  mcpManageRoutes,
-  mcpProtocolRoutes,
-} from './routes/mcp.js';
-import { sourceRoutes } from './routes/sources.js';
-import { aiPluginRoutes } from './routes/aiPlugins.js';
-import { albumRoutes } from './routes/albums.js';
-import { settingsRoutes } from './routes/settings.js';
-import { scheduleRoutes } from './routes/schedules.js';
-import { schedulePluginRoutes } from './routes/schedulePlugins.js';
+import { apiRoutes } from './routes/api.js';
+import { bootstrapMcpToken, mcpProtocolRoutes } from './routes/mcp.js';
 import {
   startScheduler,
   refreshExternalSchedulePlugins,
@@ -142,18 +129,7 @@ async function main() {
     limits: { fileSize: 500 * 1024 * 1024, files: 1 },
   });
 
-  await app.register(authRoutes, { prefix: '/api' });
-  registerAuthGuard(app);
-  await app.register(settingsRoutes, { prefix: '/api' });
-  await app.register(jobRoutes, { prefix: '/api' });
-  await app.register(motionRoutes, { prefix: '/api' });
-  await app.register(albumRoutes, { prefix: '/api' });
-  await app.register(scheduleRoutes, { prefix: '/api' });
-  await app.register(schedulePluginRoutes, { prefix: '/api' });
-  await app.register(listenRoutes, { prefix: '/api' });
-  await app.register(sourceRoutes, { prefix: '/api' });
-  await app.register(aiPluginRoutes, { prefix: '/api' });
-  await app.register(mcpManageRoutes, { prefix: '/api' });
+  await app.register(apiRoutes, { prefix: '/api' });
   // MCP 协议端点挂在根路径 /mcp，便于客户端直接安装
   await app.register(mcpProtocolRoutes);
 
